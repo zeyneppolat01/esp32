@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akıllı Bitki İzleme — Sunum Paneli</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #1a2332;
+      --text: #e7ecf3;
+      --muted: #9ca9bc;
+      --accent: #4ea3ff;
+      --ok: #3dd68c;
+      --warn: #f5a623;
+      --bad: #f87171;
+      --border: #2a3a52;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 1100px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 1rem; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { margin: 0 0 0.6rem; font-size: 1rem; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    .hero {
+      display: grid;
+      gap: 0.75rem;
+      text-align: center;
+      padding: 1.25rem;
+    }
+    .hero-status {
+      font-size: 2rem;
+      font-weight: 700;
+    }
+    .hero-status.ok { color: var(--ok); }
+    .hero-status.warn { color: var(--warn); }
+    .hero-status.muted { color: var(--muted); }
+    .hero-advice { font-size: 1.05rem; color: var(--muted); max-width: 520px; margin: 0 auto; }
+    .meta-row { font-size: 0.9rem; color: var(--muted); }
+    .sensor-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.75rem;
+    }
+    .sensor-box {
+      background: #121a28;
+      border-radius: 10px;
+      padding: 0.75rem;
+      text-align: center;
+    }
+    .sensor-box .icon { font-size: 1.6rem; }
+    .sensor-box .val { font-size: 1.35rem; font-weight: 700; margin: 0.25rem 0; }
+    .sensor-box .lbl { font-size: 0.8rem; color: var(--muted); }
+    .soil-bar-wrap { margin-top: 0.5rem; }
+    .soil-bar {
+      height: 14px;
+      border-radius: 7px;
+      background: linear-gradient(90deg, #8b5a2b 0%, #3d9eff 50%, #1e6bb8 100%);
+      position: relative;
+      overflow: hidden;
+    }
+    .soil-marker {
+      position: absolute;
+      top: -3px;
+      width: 4px;
+      height: 20px;
+      background: #fff;
+      border-radius: 2px;
+      transform: translateX(-50%);
+      box-shadow: 0 0 6px #000;
+    }
+    .soil-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 0.35rem;
+    }
+    .explain-box {
+      background: #121a28;
+      border-left: 4px solid var(--accent);
+      padding: 0.75rem 0.9rem;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.92rem;
+      color: #c5d0de;
+    }
+    .compare-bars { display: grid; gap: 0.65rem; }
+    .bar-row { display: grid; grid-template-columns: 140px 1fr 56px; gap: 0.5rem; align-items: center; font-size: 0.88rem; }
+    .bar-track { height: 22px; background: #121a28; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 6px; min-width: 2px; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .chart-box { height: 200px; background: #121a28; border-radius: 10px; padding: 0.5rem; }
+    details { font-size: 0.88rem; color: var(--muted); }
+    details summary { cursor: pointer; color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 0.45rem; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); }
+    .badge { padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; }
+    .badge.on { background: #173b2d; color: var(--ok); }
+    .badge.off { background: #3d1a1a; color: var(--bad); }
+    @media (max-width: 800px) {
+      .sensor-grid { grid-template-columns: 1fr 1fr; }
+      .charts { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+      <h1>Akıllı Bitki İzleme</h1>
+      <span id="refresh-hint" style="font-size:0.85rem;color:var(--muted);"></span>
+    </div>
+
+    <!-- 1) Sunumda en önemli kart: bitki durumu -->
+    <section class="card hero" id="hero-card">
+      <div class="hero-status muted" id="plant-status">Veri bekleniyor…</div>
+      <p class="hero-advice" id="plant-advice">ESP32 çalışınca burada bitkinin durumu Türkçe görünecek.</p>
+      <p class="meta-row" id="decision-meta"></p>
+    </section>
+
+    <!-- 2) Sensörler — sayılar + kısa açıklama -->
+    <section class="card">
+      <h2>Anlık sensör değerleri</h2>
+      <div class="sensor-grid" id="sensor-grid">
+        <div class="sensor-box"><div class="icon">🌡️</div><div class="val" id="v-temp">—</div><div class="lbl">Sıcaklık (°C)</div></div>
+        <div class="sensor-box"><div class="icon">💧</div><div class="val" id="v-hum">—</div><div class="lbl">Hava nemi (%)</div></div>
+        <div class="sensor-box"><div class="icon">☀️</div><div class="val" id="v-light">—</div><div class="lbl">Işık (LDR)</div></div>
+        <div class="sensor-box"><div class="icon">🌱</div><div class="val" id="v-soil">—</div><div class="lbl">Toprak sensörü</div></div>
+      </div>
+    </section>
+
+    <!-- 3) Toprak nemi görsel açıklama -->
+    <section class="card">
+      <h2>Toprak nemi (neden sayı düşüp yükseliyor?)</h2>
+      <p id="soil-short" style="margin:0 0 0.5rem;font-weight:600;">—</p>
+      <div class="soil-bar-wrap">
+        <div class="soil-bar"><div class="soil-marker" id="soil-marker" style="left:50%;"></div></div>
+        <div class="soil-labels"><span>Kuru (yüksek sayı)</span><span id="soil-wet-pct">—</span><span>Islak (düşük sayı)</span></div>
+      </div>
+      <p class="explain-box" id="soil-explain" style="margin-top:0.75rem;">
+        Kapasitif toprak sensörü: toprak ıslakken elektrik iletir, ölçülen değer düşer.
+        Kurudukça değer yükselir. Sunumda bu çizgide işaretin yeri nem seviyesini gösterir.
+      </p>
+    </section>
+
+    <!-- 4) Edge vs Cloud — sade karşılaştırma -->
+    <section class="card">
+      <h2>Edge vs Cloud — hangisi daha hızlı / daha az Wi‑Fi?</h2>
+      <p style="margin:0 0 0.75rem;color:var(--muted);font-size:0.92rem;">
+        <strong>Edge</strong> = karar ESP32 üzerinde.
+        <strong>Cloud</strong> = sensör verisi bilgisayara gider, karar Python’da verilir.
+        Her senaryoyu (1–4) bir süre çalıştırınca aşağıdaki çubuklar dolacaktır.
+      </p>
+      <div id="compare-simple"><p style="color:var(--muted);">Henüz karşılaştırma verisi yok.</p></div>
+    </section>
+
+    <!-- 5) Grafikler -->
+    <section class="card">
+      <h2>Zaman içinde değişim</h2>
+      <div class="charts">
+        <div class="chart-box"><canvas id="chart-temp"></canvas></div>
+        <div class="chart-box"><canvas id="chart-hum"></canvas></div>
+        <div class="chart-box"><canvas id="chart-light"></canvas></div>
+        <div class="chart-box"><canvas id="chart-soil"></canvas></div>
+      </div>
+      <p style="margin:0.75rem 0 0;font-size:0.85rem;color:var(--muted);">
+        Mor grafik (toprak): çizgi <em>aşağı</em> inerse nem artmış, <em>yukarı</em> çıkarsa kurumuş demektir.
+      </p>
+    </section>
+
+    <!-- Teknik detaylar — sunumda gerekirse aç -->
+    <details class="card">
+      <summary>Teknik ayarlar ve ham veri tablosu</summary>
+      <p style="margin-top:0.75rem;">{{ setup_warning }}</p>
+      <p id="esp32-line" style="margin:0.5rem 0;"></p>
+      <div style="overflow:auto;max-height:280px;margin-top:0.75rem;" id="table-wrap"></div>
+    </details>
+  </main>
+
+  <script>
+    const TZ = "Europe/Istanbul";
+    const LOCALE = "tr-TR";
+    const POLL_MS = 5000;
+
+    const charts = {};
+    const chartDefs = [
+      { id: "chart-temp", key: "temp", label: "Sıcaklık (°C)", color: "#ff6b6b" },
+      { id: "chart-hum", key: "humidity", label: "Hava nemi (%)", color: "#4ecdc4" },
+      { id: "chart-light", key: "light", label: "Işık", color: "#ffe66d" },
+      { id: "chart-soil", key: "soil", label: "Toprak (sayı↓ = daha ıslak)", color: "#c792ea" },
+    ];
+
+    function fmtNum(v, d = 1) {
+      if (v == null) return "—";
+      return Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      return new Date(iso).toLocaleTimeString(LOCALE, { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function initCharts() {
+      chartDefs.forEach((def) => {
+        const ctx = document.getElementById(def.id).getContext("2d");
+        charts[def.key] = new Chart(ctx, {
+          type: "line",
+          data: { labels: [], datasets: [{ label: def.label, data: [], borderColor: def.color, tension: 0.25, pointRadius: 2 }] },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: "#e7ecf3" } } },
+            scales: { x: { ticks: { color: "#8b9cb3", maxTicksLimit: 5 } }, y: { ticks: { color: "#8b9cb3" } } },
+          },
+        });
+      });
+    }
+
+    function updateHero(insight) {
+      const statusEl = document.getElementById("plant-status");
+      const adviceEl = document.getElementById("plant-advice");
+      const metaEl = document.getElementById("decision-meta");
+      if (!insight) {
+        statusEl.textContent = "Veri bekleniyor…";
+        statusEl.className = "hero-status muted";
+        return;
+      }
+      statusEl.textContent = insight.plant_status;
+      statusEl.className = "hero-status " + (insight.status_tone || "muted");
+      adviceEl.textContent = insight.plant_advice;
+      metaEl.textContent =
+        "Karar yeri: " + insight.decision_source_tr + " · Deney modu: " + insight.scenario_tr;
+    }
+
+    function updateSensors(insight, reading) {
+      const s = insight?.sensors || {};
+      document.getElementById("v-temp").textContent = fmtNum(s.temp_c);
+      document.getElementById("v-hum").textContent = fmtNum(s.humidity_pct);
+      document.getElementById("v-light").textContent = fmtNum(s.light, 0);
+      document.getElementById("v-soil").textContent = fmtNum(s.soil_raw, 0);
+
+      const soil = insight?.soil;
+      if (!soil || soil.percent_wet == null) return;
+      document.getElementById("soil-short").textContent = soil.short;
+      document.getElementById("soil-explain").textContent = soil.explain;
+      document.getElementById("soil-wet-pct").textContent = "Yaklaşık nem: %" + soil.percent_wet;
+      document.getElementById("soil-marker").style.left = soil.percent_wet + "%";
+    }
+
+    function renderSimpleCompare(rows) {
+      const wrap = document.getElementById("compare-simple");
+      if (!rows.length) {
+        wrap.innerHTML = "<p style='color:var(--muted);'>ESP32'de SCENARIO 1,2,3,4'ü sırayla çalıştırın; her biri için birkaç dakika veri toplayın.</p>";
+        return;
+      }
+      const maxRtt = Math.max(...rows.map((r) => r.avg_http_rtt_ms || 0), 1);
+      const maxWifi = Math.max(...rows.map((r) => r.avg_wifi_on_ms || 0), 1);
+      let html = "<div class='compare-bars'>";
+      rows.forEach((r) => {
+        const rttPct = Math.min(100, ((r.avg_http_rtt_ms || 0) / maxRtt) * 100);
+        const wifiPct = Math.min(100, ((r.avg_wifi_on_ms || 0) / maxWifi) * 100);
+        const label = r.label || ("Senaryo " + r.scenario);
+        html += `<div style="margin-bottom:0.75rem;">
+          <strong>Senaryo ${r.scenario}</strong> — ${label}
+          <div class="bar-row"><span>Ağ gecikmesi</span><div class="bar-track"><div class="bar-fill" style="width:${rttPct}%"></div></div><span>${fmtNum(r.avg_http_rtt_ms,0)} ms</span></div>
+          <div class="bar-row"><span>Wi‑Fi açık süre</span><div class="bar-track"><div class="bar-fill" style="width:${wifiPct}%;background:#3dd68c;"></div></div><span>${fmtNum(r.avg_wifi_on_ms,0)} ms</span></div>
+        </div>`;
+      });
+      html += "</div>";
+      html += "<p style='font-size:0.85rem;color:var(--muted);margin:0.5rem 0 0;'>Beklenti: Senaryo 3–4'te Wi‑Fi çubuğu kısalır. Senaryo 2 ve 4'te karar cihazda olduğu için cloud süresi ~0 kalır.</p>";
+      wrap.innerHTML = html;
+    }
+
+    function updateCharts(readings) {
+      const labels = readings.map((r) => fmtTime(r.received_at_utc));
+      chartDefs.forEach((def) => {
+        charts[def.key].data.labels = labels;
+        charts[def.key].data.datasets[0].data = readings.map((r) => r[def.key]);
+        charts[def.key].update("none");
+      });
+    }
+
+    function renderTable(readings) {
+      const wrap = document.getElementById("table-wrap");
+      if (!readings.length) { wrap.innerHTML = "<p>Henüz kayıt yok.</p>"; return; }
+      let html = "<table><thead><tr><th>Zaman</th><th>Durum</th><th>Kaynak</th><th>Sıcaklık</th><th>Nem</th><th>Toprak</th></tr></thead><tbody>";
+      [...readings].reverse().slice(0, 30).forEach((r) => {
+        html += `<tr><td>${fmtTime(r.received_at_utc)}</td><td>${r.decision||"—"}</td><td>${r.decision_source||"—"}</td>
+          <td>${fmtNum(r.temp)}</td><td>${fmtNum(r.humidity)}</td><td>${fmtNum(r.soil,0)}</td></tr>`;
+      });
+      wrap.innerHTML = html + "</tbody></table>";
+    }
+
+    function updateEsp32(status) {
+      const line = document.getElementById("esp32-line");
+      if (!status.ip) { line.textContent = "ESP32 henüz bağlanmadı."; return; }
+      const b = status.online ? "<span class='badge on'>ÇEVRİMİÇİ</span>" : "<span class='badge off'>KAPALI OLABİLİR</span>";
+      line.innerHTML = b + " Kart IP: " + status.ip;
+    }
+
+    async function refresh() {
+      try {
+        const [insightRes, readingsRes, comparisonRes, statusRes] = await Promise.all([
+          fetch("/api/insights"),
+          fetch("/api/readings?limit=60"),
+          fetch("/api/comparison"),
+          fetch("/api/status"),
+        ]);
+        const insightPayload = await insightRes.json();
+        const readings = (await readingsRes.json()).readings ?? [];
+        const comparison = (await comparisonRes.json()).scenarios ?? [];
+        const status = await statusRes.json();
+
+        if (insightPayload.has_data) {
+          updateHero(insightPayload.insight);
+          updateSensors(insightPayload.insight, insightPayload.reading);
+        }
+        updateCharts(readings);
+        renderTable(readings);
+        renderSimpleCompare(comparison);
+        updateEsp32(status);
+        document.getElementById("refresh-hint").textContent =
+          "Son yenileme: " + new Date().toLocaleTimeString(LOCALE, { timeZone: TZ });
+      } catch (e) { console.error(e); }
+    }
+
+    initCharts();
+    refresh();
+    setInterval(refresh, POLL_MS);
+  </script>
+</body>
+</html>
